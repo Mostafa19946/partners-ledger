@@ -3218,18 +3218,27 @@
         try{ await api('DELETE','/entries/'+btn.getAttribute('data-del-entry')); invalidateAndReload(); } catch(e){ alert(e.message); }
       });
     });
+    // paying an expense: the date defaults to the expense's own date (the one imported from the sheet), amount to what is left
     document.querySelectorAll('[data-pay-entry]').forEach(function(btn){
-      btn.addEventListener('click', async function(){
-        var entryId = btn.getAttribute('data-pay-entry');
-        var maxRemaining = btn.getAttribute('data-remaining');
-        var amountStr = prompt('مبلغ السداد (المتبقي: '+maxRemaining+')', maxRemaining);
-        if(amountStr===null) return;
-        var amount = parseFloat(amountStr);
-        if(!amount || amount<=0){ alert('مبلغ غير صحيح'); return; }
-        var dateStr = prompt('تاريخ السداد (YYYY-MM-DD)', todayStr());
-        if(dateStr===null) return;
-        try{ await api('POST','/expense-payments',{entryId:Number(entryId), amount:amount, date:dateStr}); invalidateAndReload(); }
-        catch(e){ alert(e.message); }
+      btn.addEventListener('click', function(){
+        var entryId = Number(btn.getAttribute('data-pay-entry'));
+        var remaining = parseFloat(btn.getAttribute('data-remaining')) || 0;
+        var entry = (cache.entries[uiState.entriesProjectId]||[]).find(function(e){ return e.id===entryId; });
+        var ownDate = entry ? String(entry.entry_date).slice(0,10) : todayStr();
+        openEditDialog({
+          title: 'تسديد مصروف',
+          note: (entry ? ('البيان: <b>'+escapeHtml(entry.description||'—')+'</b><br>') : '')+'المتبقي: <b>'+money(remaining)+'</b> | تاريخ المصروف: <b>'+fmtDate(ownDate)+'</b>',
+          saveLabel: 'تسديد',
+          fields: [{key:'amount', label:'مبلغ السداد', type:'number', step:'0.01', value: remaining>0 ? remaining.toFixed(2) : ''},
+                   {key:'date', label:'تاريخ السداد (الافتراضي: تاريخ المصروف من الشيت)', type:'date', value: ownDate},
+                   {key:'note', label:'ملاحظات (اختياري)', value:''}],
+          onSave: async function(v){
+            var amount = needAmount(v.amount), date = needDate(v.date);
+            if(amount > remaining + 0.005 && !confirm('المبلغ أكبر من المتبقي ('+money(remaining)+'). هيتسجل برضه والمتبقي هيبقى بالسالب. تكمّل؟')) throw new Error('اتلغى التسديد');
+            await api('POST','/expense-payments',{entryId:entryId, amount:amount, date:date, description:v.note.trim()||null});
+            invalidateAndReload();
+          }
+        });
       });
     });
 
@@ -3632,20 +3641,28 @@
       bulkPayBtn.textContent = 'تسديد المحدد ('+pay.length+') — '+money(total);
       bulkPayBtn.style.display = pay.length ? 'inline-flex' : 'none';
     }];
-    if(bulkPayBtn) bulkPayBtn.addEventListener('click', async function(){
+    if(bulkPayBtn) bulkPayBtn.addEventListener('click', function(){
       var pay = payableSelection();
       if(!pay.length){ alert('مفيش مصروفات عليها متبقي في اللي حددته'); return; }
       var total = pay.reduce(function(t,x){ return t+x.remaining; },0);
-      var dateStr = prompt('تسديد المتبقي بالكامل لـ '+pay.length+' مصروف بإجمالي '+money(total)+'\nتاريخ السداد (YYYY-MM-DD):', todayStr());
-      if(dateStr===null) return;
-      dateStr = dateStr.trim();
-      if(!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)){ alert('صيغة التاريخ لازم تكون YYYY-MM-DD'); return; }
-      bulkPayBtn.disabled = true;
-      try{
-        var r = await api('POST','/expense-payments/bulk',{entryIds: pay.map(function(x){ return x.id; }), date: dateStr});
-        alert('تم تسديد '+r.paid+' مصروف بإجمالي '+money(r.totalPaid));
-        invalidateAndReload();
-      }catch(e){ alert(e.message); bulkPayBtn.disabled = false; }
+      var ov = openEditDialog({
+        title: 'تسديد '+pay.length+' مصروف',
+        note: 'هيتسدد المتبقي بالكامل لكل مصروف، بإجمالي <b>'+money(total)+'</b>.',
+        saveLabel: 'تسديد',
+        fields: [{key:'mode', label:'تاريخ السداد', type:'select', value:'entry',
+                  optionsHtml:'<option value="entry">تاريخ كل مصروف (من الشيت المستورد)</option><option value="custom">تاريخ واحد لكل المصروفات</option>'},
+                 {key:'date', label:'التاريخ الموحّد (لو اخترتي تاريخ واحد)', type:'date', value: todayStr()}],
+        onSave: async function(v){
+          var body = {entryIds: pay.map(function(x){ return x.id; })};
+          if(v.mode==='entry') body.useEntryDate = true; else body.date = needDate(v.date);
+          var r = await api('POST','/expense-payments/bulk', body);
+          alert('تم تسديد '+r.paid+' مصروف بإجمالي '+money(r.totalPaid)+(v.mode==='entry' ? '\nكل مصروف اتسدد بتاريخه من الشيت.' : ''));
+          invalidateAndReload();
+        }
+      });
+      var modeSel = ov.querySelector('#ed-f-0'), dateInp = ov.querySelector('#ed-f-1');
+      var sync = function(){ dateInp.disabled = modeSel.value==='entry'; };
+      modeSel.addEventListener('change', sync); sync();
     });
     var entTypeF = document.getElementById('entries-type-filter');
     if(entTypeF) entTypeF.addEventListener('change', function(){ uiState.entriesTypeFilter = entTypeF.value; renderAdminMain(); });

@@ -1197,11 +1197,15 @@ app.get('/api/expense-payments', auth, async (req, res) => {
 
 app.post('/api/expense-payments', auth, requireAdmin, async (req, res) => {
   const { entryId, amount, date, description } = req.body || {};
-  if (!entryId || !amount || !date) return res.status(400).json({ error: 'بيانات ناقصة' });
+  if (!entryId || !amount) return res.status(400).json({ error: 'بيانات ناقصة' });
+  if (date && !isValidISODate(date)) return res.status(400).json({ error: 'تاريخ السداد غير صحيح' });
+  // no date given -> the payment takes the expense's own date (the one imported from the sheet)
   const { rows } = await pool.query(
-    'INSERT INTO expense_payments (entry_id, amount, payment_date, description) VALUES ($1,$2,$3,$4) RETURNING *',
-    [entryId, amount, date, description || null]
+    `INSERT INTO expense_payments (entry_id, amount, payment_date, description)
+     SELECT e.id, $2, COALESCE($3::date, e.entry_date), $4 FROM entries e WHERE e.id = $1 AND e.kind = 'expense' RETURNING *`,
+    [entryId, amount, date || null, description || null]
   );
+  if (!rows.length) return res.status(404).json({ error: 'المصروف غير موجود' });
   res.json(rows[0]);
 });
 
@@ -1210,22 +1214,24 @@ app.post('/api/expense-payments', auth, requireAdmin, async (req, res) => {
 // double click can't pay twice (the second run finds nothing left to pay). Revenue rows, refunds and
 // already-settled expenses are skipped.
 app.post('/api/expense-payments/bulk', auth, requireAdmin, async (req, res) => {
-  const { entryIds, date, description } = req.body || {};
+  const { entryIds, date, description, useEntryDate } = req.body || {};
   if (!Array.isArray(entryIds) || !entryIds.length) return res.status(400).json({ error: 'لم يتم تحديد أي مصروف' });
-  if (!date || !isValidISODate(date)) return res.status(400).json({ error: 'تاريخ السداد غير صحيح' });
+  // useEntryDate: every payment takes the date of the expense it settles (as imported from the sheet); otherwise one date for all
+  const ownDate = useEntryDate === true;
+  if (!ownDate && (!date || !isValidISODate(date))) return res.status(400).json({ error: 'تاريخ السداد غير صحيح' });
   const ids = [...new Set(entryIds.map(n => parseInt(n, 10)).filter(Boolean))];
   if (!ids.length) return res.status(400).json({ error: 'لم يتم تحديد أي مصروف' });
   try {
     const { rows } = await pool.query(`
       INSERT INTO expense_payments (entry_id, amount, payment_date, description)
-      SELECT e.id, e.amount - COALESCE(p.paid, 0), $2::date, $3
+      SELECT e.id, e.amount - COALESCE(p.paid, 0), COALESCE($2::date, e.entry_date), $3
       FROM entries e
       LEFT JOIN (
         SELECT entry_id, SUM(amount) AS paid FROM expense_payments WHERE entry_id = ANY($1::int[]) GROUP BY entry_id
       ) p ON p.entry_id = e.id
       WHERE e.id = ANY($1::int[]) AND e.kind = 'expense' AND e.amount - COALESCE(p.paid, 0) > 0.005
       RETURNING entry_id, amount
-    `, [ids, date, description || 'سداد جماعي']);
+    `, [ids, ownDate ? null : date, description || 'سداد جماعي']);
     const totalPaid = rows.reduce((t, r) => t + Number(r.amount), 0);
     res.json({ paid: rows.length, totalPaid, skipped: ids.length - rows.length });
   } catch (e) {
