@@ -1393,6 +1393,7 @@
               '<div class="stat"><div class="label">إجمالي إيرادات كل المشاريع</div><div class="val credit">'+money(rep.totalProjectRevenue)+'</div></div>'+
               '<div class="stat"><div class="label">إجمالي تكاليف المشاريع</div><div class="val debit">'+money(rep.totalProjectExpense)+'</div></div>'+
               '<div class="stat"><div class="label">مصاريف الشركة العمومية/الإدارية/التسويقية/الاستثمارية/التمويلية</div><div class="val debit">'+money(rep.companyExpenses)+'</div></div>'+
+              '<div class="stat"><div class="label">منها: الأصول الثابتة (إجمالي التكلفة)</div><div class="val teal">'+money(rep.assetPurchaseExpenses||0)+'</div></div>'+
               '<div class="stat"><div class="label">إجمالي كل المصاريف (مشاريع + شركة)</div><div class="val debit">'+money(rep.grandTotalExpenses)+'</div></div>'+
               '<div class="stat"><div class="label">إجمالي المحصل من العملاء</div><div class="val credit">'+money(rep.totalCollected)+'</div></div>'+
               '<div class="stat"><div class="label">المحصل ناقص كل المصاريف</div><div class="val '+(rep.collectedMinusExpenses>=0?'credit':'debit')+'">'+settlementHtml(rep.collectedMinusExpenses)+'</div></div>'+
@@ -1626,6 +1627,7 @@
       '<div class="grid-stats">'+
         '<div class="stat"><div class="label">مصاريف الشركة (على مستوى الشركة)</div><div class="val debit">'+money(rep.companyExpenses)+'</div></div>'+
         '<div class="stat"><div class="label">تكاليف مشاريع الشركة</div><div class="val debit">'+money(rep.totalProjectExpense)+'</div></div>'+
+        '<div class="stat"><div class="label">منها: الأصول الثابتة (بإجمالي التكلفة، بدون خصم الإهلاك)</div><div class="val teal">'+money(rep.assetPurchaseExpenses||0)+'</div></div>'+
         '<div class="stat"><div class="label">إجمالي مصاريف الشركة ككل</div><div class="val debit">'+money(rep.grandTotalExpenses)+'</div></div>'+
       '</div>'
     ) : '')+
@@ -3858,6 +3860,8 @@
         '<div class="stat"><div class="label">إجمالي مصاريف الشركة ككل</div><div class="val debit">'+money(x.total)+'</div></div>'+
         '<div class="stat"><div class="label">منها: مصاريف الشركة نفسها</div><div class="val debit">'+money(x.companyLevelTotal)+'</div></div>'+
         '<div class="stat"><div class="label">منها: تكاليف المشاريع</div><div class="val debit">'+money(x.projectCostsTotal)+'</div></div>'+
+        '<div class="stat"><div class="label">منها: الأصول الثابتة (إجمالي التكلفة)</div><div class="val teal">'+money(x.assetPurchases||0)+'</div></div>'+
+        '<div class="stat"><div class="label">نصيبك من الأصول الثابتة</div><div class="val teal">'+money(x.myAssetPurchasesShare||0)+'</div></div>'+
         '<div class="stat"><div class="label">نسبتك في الشركة</div><div class="val teal">'+x.percentage+'%</div></div>'+
         '<div class="stat"><div class="label">نصيبك من مصاريف الشركة</div><div class="val teal">'+money(x.myShare)+'</div></div>'+
         '<div class="stat"><div class="label">إجمالي المحصل من العملاء</div><div class="val credit">'+money(x.collected)+'</div></div>'+
