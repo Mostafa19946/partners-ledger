@@ -406,7 +406,7 @@
           // gets every real date cell one day early. excelToISODate() converts the serial exactly.
           var wb = XLSX.read(new Uint8Array(e.target.result), {type:'array', cellDates:false});
           var sheet = wb.Sheets[wb.SheetNames[0]];
-          var rows = XLSX.utils.sheet_to_json(sheet, {defval:''});
+          var rows = XLSX.utils.sheet_to_json(sheet, {defval:''}).map(function(r){ var o={}; Object.keys(r).forEach(function(k){ o[String(k).replace(/\s+/g,' ').trim()] = r[k]; }); return o; });
           resolve(rows);
         }catch(err){ reject(new Error('تعذرت قراءة الملف، تأكد إنه ملف إكسيل صحيح')); }
       };
@@ -452,7 +452,7 @@
       try{
         var raw = await readExcelRows(file);
         if(!raw.length){ statusEl.innerHTML = '<div class="error-box">الملف فارغ</div>'; return; }
-        var missing = requiredCols.filter(function(c){ return !(c in raw[0]); });
+        var missing = requiredCols.filter(function(c){ var alts = Array.isArray(c)?c:[c]; return !alts.some(function(x){ return x in raw[0]; }); }).map(function(c){ return Array.isArray(c)?c.join(' أو '):c; });
         if(missing.length){
           statusEl.innerHTML = '<div class="error-box">أعمدة ناقصة في الملف: '+missing.join('، ')+'</div>';
           return;
@@ -721,7 +721,7 @@
       try{
         var raw = await readExcelRows(file);
         if(!raw.length){ statusEl.innerHTML = '<div class="error-box">الملف فارغ</div>'; return; }
-        var missing = requiredCols.filter(function(c){ return !(c in raw[0]); });
+        var missing = requiredCols.filter(function(c){ var alts = Array.isArray(c)?c:[c]; return !alts.some(function(x){ return x in raw[0]; }); }).map(function(c){ return Array.isArray(c)?c.join(' أو '):c; });
         if(missing.length){
           statusEl.innerHTML = '<div class="error-box">أعمدة ناقصة في الملف: '+missing.join('، ')+'</div>';
           return;
@@ -756,7 +756,8 @@
     var date = excelToISODate(r['التاريخ']);
     var debit = excelToNumber(r['مدين']); if(isNaN(debit)) debit = 0;
     var credit = excelToNumber(r['دائن']); if(isNaN(credit)) credit = 0;
-    var amount = debit - credit; // مدين = مصروف (+), دائن = استرداد (-) — البرنامج بيحسب الصافي والرصيد تلقائي
+    var single = excelToNumber(r['المبلغ']); if(isNaN(single)) single = 0; // عمود «المبلغ» الواحد: موجب = مصروف، سالب = استرداد
+    var amount = debit - credit + single; // مدين = مصروف (+), دائن = استرداد (-) — البرنامج بيحسب الصافي والرصيد تلقائي
     var hasAny = r['التاريخ']!=null && String(r['التاريخ']).trim()!=='';
     if(!hasAny && !amount) return null;
     if(!date) return {__invalid:true, reason:'تاريخ غير صالح'};
@@ -1649,7 +1650,7 @@
       '<table><thead><tr><th>المشروع</th><th>إجمالي التكاليف</th></tr></thead><tbody>'+projRows+'</tbody></table>'+
     '</div></div>'+
     '<div class="muted-note" style="margin-bottom:10px;">لتعديل أو استيراد تكاليف مشروع معين اختار «المشاريع» من الأعلى. هنا بتستورد وتسجّل مصاريف الشركة نفسها بس.</div>'+
-    importPanelHtml('import-coexp', 'استيراد مصاريف الشركة من إكسيل', 'التاريخ (يوم/شهر/سنة زي 31/07/2025)، البيان، مدين، دائن، التصنيف (اسم البند زي ما هو في صفحة «بنود المصاريف»). اكتب المصروف في عمود مدين، وأي استرداد في عمود دائن. الصفوف دي بتتسجل على «'+escapeHtml(co.name)+'» نفسها مش على أي مشروع.');
+    importPanelHtml('import-coexp', 'استيراد مصاريف الشركة من إكسيل', 'التاريخ (يوم/شهر/سنة زي 31/07/2025)، البيان، مدين، دائن، التصنيف (اسم البند زي ما هو في صفحة «بنود المصاريف»). اكتب المصروف في عمود مدين، وأي استرداد في عمود دائن (أو استخدم عمود «المبلغ» الواحد: موجب = مصروف، سالب = استرداد). الصفوف دي بتتسجل على «'+escapeHtml(co.name)+'» نفسها مش على أي مشروع.');
   }
 
   function pageEntries(){
@@ -1735,7 +1736,7 @@
       '<table><thead><tr>'+selectColHeader('entries')+'<th>التاريخ</th><th>النوع</th><th>البيان</th><th>المبلغ</th><th>التصنيف</th><th>المدفوع</th><th>المتبقي</th><th></th><th></th></tr></thead><tbody>'+rows+'</tbody></table>'+
     '</div></div>'+
     importPanelHtml('import-rev', 'استيراد إيرادات المشروع من إكسيل', 'التاريخ (يوم/شهر/سنة زي 31/07/2025)، البيان، المبلغ')+
-    importPanelHtml('import-exp', 'استيراد تكاليف (مصاريف) المشروع من إكسيل', 'التاريخ (يوم/شهر/سنة زي 31/07/2025)، البيان، مدين، دائن، التصنيف (اسم البند زي ما هو في صفحة «بنود المصاريف»). اكتب المصروف في عمود مدين، وأي استرداد في عمود دائن. الصفوف دي بتتسجل على المشروع المختار فوق، ومش بتدخل في مصاريف الشركة العامة.');
+    importPanelHtml('import-exp', 'استيراد تكاليف (مصاريف) المشروع من إكسيل', 'التاريخ (يوم/شهر/سنة زي 31/07/2025)، البيان، مدين، دائن، التصنيف (اسم البند زي ما هو في صفحة «بنود المصاريف»). اكتب المصروف في عمود مدين، وأي استرداد في عمود دائن (أو استخدم عمود «المبلغ» الواحد: موجب = مصروف، سالب = استرداد). الصفوف دي بتتسجل على المشروع المختار فوق، ومش بتدخل في مصاريف الشركة العامة.');
   }
 
   function pageCurrentAccount(){
@@ -3678,10 +3679,10 @@
     });
     bindTemplateButton('import-coexp', 'نموذج_استيراد_مصاريف_الشركة.xlsx', 'مصاريف الشركة',
       ['التاريخ','البيان','مدين','دائن','التصنيف'], ['31/07/2025','أتعاب استشارية للشركة',50000,'','مصاريف عموميه و اداريه'], [21,66,16,16,42]);
-    bindImportPanel('import-coexp', mapExpenseRow, ['التاريخ','البيان','مدين','دائن','التصنيف'], function(rowsToImport){
+    bindImportPanel('import-coexp', mapExpenseRow, ['التاريخ','البيان',['مدين','المبلغ'],'التصنيف'], function(rowsToImport){
       return api('POST','/companies/'+uiState.entriesCompanyId+'/expenses/bulk', {rows: rowsToImport});
     });
-    bindImportPanel('import-exp', mapExpenseRow, ['التاريخ','البيان','مدين','دائن','التصنيف'], function(rowsToImport){
+    bindImportPanel('import-exp', mapExpenseRow, ['التاريخ','البيان',['مدين','المبلغ'],'التصنيف'], function(rowsToImport){
       return api('POST','/entries/bulk', {projectId: uiState.entriesProjectId, kind:'expense', rows: rowsToImport});
     });
     bindImportPanel('import-inv', mapInventoryRow, ['اسم الصنف','الوحدة','الكمية','سعر الوحدة'], async function(rowsToImport){
