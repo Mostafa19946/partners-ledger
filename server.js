@@ -925,6 +925,9 @@ app.get('/api/companies/:id/report', auth, requireAdmin, async (req, res) => {
     [companyId]
   )).rows;
   const companyExpenses = companyExpRows.reduce((s, r) => s + Number(r.t), 0);
+  // purchase cost (no depreciation) of fixed assets booked as the "شراء أصول" expense; already inside companyExpenses
+  const assetPurchaseExpenses = Number((await pool.query(
+    'SELECT COALESCE(SUM(amount),0) AS t FROM company_expenses WHERE company_id=$1 AND asset_id IS NOT NULL', [companyId])).rows[0].t);
   const companyExpensesByCategory = companyExpRows.map(r => ({ category: r.category || 'أخرى', total: Number(r.t) }));
 
   const projRows = (await pool.query(`
@@ -984,6 +987,7 @@ app.get('/api/companies/:id/report', auth, requireAdmin, async (req, res) => {
   res.json({
     companyId: Number(companyId),
     companyExpenses,
+    assetPurchaseExpenses,
     companyExpensesByCategory,
     projects,
     partners,
@@ -1863,6 +1867,8 @@ app.get('/api/me/expense-summary', auth, async (req, res) => {
           FROM company_expenses WHERE company_id = $1
         ) t GROUP BY category, source
       `, [companyId])).rows;
+      const assetPurchases = Number((await pool.query(
+        'SELECT COALESCE(SUM(amount),0) AS t FROM company_expenses WHERE company_id=$1 AND asset_id IS NOT NULL', [companyId])).rows[0].t);
       const byCat = {};
       let projectCostsTotal = 0, companyLevelTotal = 0;
       rows.forEach(r => {
@@ -1877,7 +1883,7 @@ app.get('/api/me/expense-summary', auth, async (req, res) => {
         JOIN inventory_sales s ON s.id = c.sale_id JOIN projects p ON p.id = s.project_id WHERE p.company_id = $1
       `, [companyId])).rows[0].t);
       return res.json({ scope: 'company', name: cp.name, percentage: Number(cp.percentage),
-        projectCostsTotal, companyLevelTotal, collected, myCollectedShare: collected * pct,
+        projectCostsTotal, companyLevelTotal, assetPurchases, myAssetPurchasesShare: assetPurchases * pct, collected, myCollectedShare: collected * pct,
         settlement: collected * pct - roll.myShare, ...roll });
     }
     if (projectId) {
