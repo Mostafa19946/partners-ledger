@@ -2300,6 +2300,8 @@
     var cnt = function(st){ return rows.filter(function(r){ return r.status===st; }).length; };
     var known = ['متاح','محجوز','مباع'], other = rows.filter(function(r){ return known.indexOf(r.status)<0; }).length;
     var availVal = rows.filter(function(r){ return r.status==='متاح'; }).reduce(function(t,r){ return t+r.invVal; },0);
+    var leftRows = rows.filter(function(r){ return r.status==='متاح' || r.status==='مغلق'; });
+    var leftVal = leftRows.reduce(function(t,r){ return t+r.invVal; },0);
     var byTypeAll = group(rows,'type');
     var typeRows = Object.keys(byTypeAll).sort(natCmpAr).map(function(t){
       var l = byTypeAll[t], x = sum(l), c = function(st){ return l.filter(function(r){ return r.status===st; }).length; };
@@ -2314,6 +2316,7 @@
       (other ? '<div class="stat"><div class="label">حالات أخرى</div><div class="val">'+other+'</div></div>' : '')+
       '<div class="stat"><div class="label">إجمالي قيمة المخزون</div><div class="val teal">'+money(all.inv)+'</div></div>'+
       '<div class="stat"><div class="label">قيمة المتاح للبيع</div><div class="val credit">'+money(availVal)+'</div></div>'+
+      '<div class="stat"><div class="label">إجمالي قيمة المتبقي للبيع (متاح + مغلق) — '+leftRows.length+' وحدة</div><div class="val teal">'+money(leftVal)+'</div></div>'+
     '</div>'+
     '<div class="panel"><div class="panel-head"><h3>المخزون مرتب بالعمارة ثم النوع، بإجمالي كل نوع وكل عمارة</h3></div><div class="panel-body" style="padding:0;overflow-x:auto;">'+
       '<table><thead><tr><th>الوحدة</th><th>الحالة</th><th>سعر المخزون</th>'+(cmpOn?'<th>سعر البيع</th><th>الفرق</th>':'')+'<th>مساحة الوحدة</th><th>مساحة الجاردن</th><th>المتبقي</th></tr></thead><tbody>'+body+
