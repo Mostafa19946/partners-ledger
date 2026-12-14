@@ -1794,6 +1794,50 @@ app.get('/api/me/companies', auth, async (req, res) => {
   res.json(rows);
 });
 
+// Performance dashboard for the logged-in partner: one summary per company he belongs to
+// (expenses, sales, collection, inventory) plus his own share. Totals only — no line detail.
+app.get('/api/me/overview', auth, async (req, res) => {
+  if (req.user.role !== 'partner') return res.status(403).json({ error: 'غير متاح' });
+  const comps = (await pool.query(`
+    SELECT c.id, c.name, cp.percentage FROM companies c JOIN company_partners cp ON cp.company_id = c.id
+    WHERE cp.partner_id = $1 ORDER BY c.id`, [req.user.partnerId])).rows;
+  const out = [];
+  for (const c of comps) {
+    const cid = c.id, pct = Number(c.percentage) / 100;
+    const one = async (sql) => (await pool.query(sql, [cid])).rows[0];
+    const pr = await one(`SELECT COUNT(*)::int AS n FROM projects WHERE company_id=$1`);
+    const pe = await one(`SELECT COALESCE(SUM(e.amount),0) AS t FROM entries e JOIN projects p ON p.id=e.project_id WHERE e.kind='expense' AND p.company_id=$1`);
+    const ce = await one(`SELECT COALESCE(SUM(amount),0) AS t, COALESCE(SUM(CASE WHEN asset_id IS NOT NULL THEN amount ELSE 0 END),0) AS a FROM company_expenses WHERE company_id=$1`);
+    const sl = await one(`SELECT COUNT(*)::int AS n, COALESCE(SUM(s.sale_amount),0) AS v,
+        COALESCE(SUM(s.garage_value+s.maintenance_value+s.utilities_value),0) AS xv,
+        COALESCE(SUM(s.garage_collected+s.maintenance_collected+s.utilities_collected),0) AS xc
+      FROM inventory_sales s JOIN projects p ON p.id=s.project_id WHERE p.company_id=$1`);
+    const co = await one(`SELECT COALESCE(SUM(c.amount),0) AS t FROM sale_collections c JOIN inventory_sales s ON s.id=c.sale_id JOIN projects p ON p.id=s.project_id WHERE p.company_id=$1`);
+    const invRows = (await pool.query(`
+      SELECT i.status, COUNT(*)::int AS n, COALESCE(SUM(i.unit_price*i.quantity_in),0) AS v
+      FROM inventory_items i JOIN projects p ON p.id=i.project_id WHERE p.company_id=$1 GROUP BY i.status`, [cid])).rows;
+    const inv = { total: 0, totalValue: 0, byStatus: {}, remainingCount: 0, remainingValue: 0 };
+    invRows.forEach(r => {
+      const st = r.status || 'غير محدد', n = r.n, v = Number(r.v);
+      inv.byStatus[st] = { count: n, value: v };
+      inv.total += n; inv.totalValue += v;
+      if (st === 'متاح' || st === 'مغلق') { inv.remainingCount += n; inv.remainingValue += v; }
+    });
+    const projectExpenses = Number(pe.t), companyExpenses = Number(ce.t), totalExpenses = projectExpenses + companyExpenses;
+    const salesValue = Number(sl.v), collected = Number(co.t);
+    out.push({
+      companyId: cid, name: c.name, percentage: Number(c.percentage), projects: pr.n,
+      expenses: { total: totalExpenses, projects: projectExpenses, company: companyExpenses, assets: Number(ce.a) },
+      sales: { count: sl.n, value: salesValue, extrasValue: Number(sl.xv) },
+      collection: { collected, remaining: salesValue - collected, extrasCollected: Number(sl.xc),
+        rate: salesValue > 0 ? collected / salesValue * 100 : 0 },
+      inventory: inv,
+      mine: { expenses: totalExpenses * pct, collected: collected * pct, settlement: (collected - totalExpenses) * pct }
+    });
+  }
+  res.json(out);
+});
+
 // ---------------------------------------------------------------------------
 // Partner-facing expense summary: MAIN items only. Level 1 = the chart's groups,
 // level 2 = their direct items; anything deeper (individual clients, salary lines...)
