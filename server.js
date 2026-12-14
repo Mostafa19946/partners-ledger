@@ -1823,6 +1823,18 @@ app.get('/api/me/overview', auth, async (req, res) => {
       inv.total += n; inv.totalValue += v;
       if (st === 'متاح' || st === 'مغلق') { inv.remainingCount += n; inv.remainingValue += v; }
     });
+    // monthly sales / collection timeline (sale_date, collection_date)
+    const tlSales = (await pool.query(`
+      SELECT to_char(date_trunc('month', s.sale_date), 'YYYY-MM') AS m, COUNT(*)::int AS n, COALESCE(SUM(s.sale_amount),0) AS v
+      FROM inventory_sales s JOIN projects p ON p.id=s.project_id WHERE p.company_id=$1 AND s.sale_date IS NOT NULL GROUP BY 1`, [cid])).rows;
+    const tlColl = (await pool.query(`
+      SELECT to_char(date_trunc('month', c.collection_date), 'YYYY-MM') AS m, COALESCE(SUM(c.amount),0) AS v
+      FROM sale_collections c JOIN inventory_sales s ON s.id=c.sale_id JOIN projects p ON p.id=s.project_id
+      WHERE p.company_id=$1 AND c.collection_date IS NOT NULL GROUP BY 1`, [cid])).rows;
+    const tl = {};
+    tlSales.forEach(r => { (tl[r.m] = tl[r.m] || { month: r.m, salesCount: 0, salesValue: 0, collected: 0 }); tl[r.m].salesCount = r.n; tl[r.m].salesValue = Number(r.v); });
+    tlColl.forEach(r => { (tl[r.m] = tl[r.m] || { month: r.m, salesCount: 0, salesValue: 0, collected: 0 }); tl[r.m].collected = Number(r.v); });
+    const timeline = Object.keys(tl).sort().map(k => tl[k]);
     const projectExpenses = Number(pe.t), companyExpenses = Number(ce.t), totalExpenses = projectExpenses + companyExpenses;
     const salesValue = Number(sl.v), collected = Number(co.t);
     out.push({
@@ -1831,7 +1843,7 @@ app.get('/api/me/overview', auth, async (req, res) => {
       sales: { count: sl.n, value: salesValue, extrasValue: Number(sl.xv) },
       collection: { collected, remaining: salesValue - collected, extrasCollected: Number(sl.xc),
         rate: salesValue > 0 ? collected / salesValue * 100 : 0 },
-      inventory: inv,
+      inventory: inv, timeline,
       mine: { expenses: totalExpenses * pct, collected: collected * pct, settlement: (collected - totalExpenses) * pct }
     });
   }
