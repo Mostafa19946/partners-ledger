@@ -239,6 +239,18 @@
     invStatusFilter:'all', invBuildingFilter:'all', invTypeFilter:'all', invGroupBy:'type', caTxPartnerFilter:'all', caTxKindFilter:'all',
     filters:{}, salesEntryTab:'collection', qcBuilding:'', sf:{b:'',t:'',st:'',q:'',from:'',to:''}, assetsCompanyId:null, entriesScope:'project', entriesCompanyId:null, entriesTypeFilter:'all', entriesPayFilter:'all' };
 
+  // Everything cached in memory belongs to the user who is logged in: it is wiped on every login and logout so that a
+  // second user on the same browser never sees the previous user's companies, projects or figures.
+  var INITIAL_CACHE_JSON = JSON.stringify(cache), INITIAL_UI_JSON = JSON.stringify(uiState);
+  function resetSessionState(){
+    cache = JSON.parse(INITIAL_CACHE_JSON); uiState = JSON.parse(INITIAL_UI_JSON);
+    partnerActiveProject = null; partnerActiveCompany = null;
+    partnerTab = 'account'; partnerData = null; partnerPeriods = null; partnerAssets = null; partnerMonthly = null; partnerMonthlyYear = null;
+    partnerPeriod = 'month'; partnerPeriodScope = 'company'; partnerMonthlyScope = 'company';
+    adminTab = 'companies';
+    try{ selectionListeners = {}; }catch(e){}
+  }
+
   var EXPENSE_CATEGORIES = ['رواتب وأجور','إيجار','مواد خام / بضاعة','نقل ومواصلات','صيانة','كهرباء ومياه','تسويق وإعلان','ضرائب ورسوم','أخرى'];
   var ITEM_STATUSES = ['متاح','محجوز','مباع','مغلق'];
   // <select> for an item's status; a value that already exists but isn't in the list is kept, never lost
@@ -885,7 +897,7 @@
     if(token) localStorage.setItem('pl_token', token); else localStorage.removeItem('pl_token');
     if(currentUser) localStorage.setItem('pl_user', JSON.stringify(currentUser)); else localStorage.removeItem('pl_user');
   }
-  function logout(){ token=null; currentUser=null; saveSession(); loginError=""; render(); }
+  function logout(){ token=null; currentUser=null; saveSession(); resetSessionState(); loginError=""; render(); }
 
   function render(){
     var app = document.getElementById('app');
@@ -918,6 +930,7 @@
       try{
         var data = await api('POST','/login',{username:u,password:p});
         token = data.token; currentUser = data.user; saveSession();
+        resetSessionState();
         loginError = ""; adminTab='companies'; partnerActiveProject=null;
         render();
       }catch(e){
