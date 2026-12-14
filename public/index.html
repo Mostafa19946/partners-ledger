@@ -3957,50 +3957,122 @@
     try{ partnerOverview = await api('GET','/me/overview'); renderPartnerPage(); }
     catch(e){ main.innerHTML = '<div class="panel"><div class="panel-body"><div class="error-box">'+escapeHtml(e.message)+'</div></div></div>'; }
   }
+  // ---- dashboard helpers (inline SVG, no libraries) ----
+  var OV_MONTHS = ['يناير','فبراير','مارس','أبريل','مايو','يونيو','يوليو','أغسطس','سبتمبر','أكتوبر','نوفمبر','ديسمبر'];
+  function ovMonthLabel(ym){ var p = ym.split('-'); return OV_MONTHS[Number(p[1])-1]+' '+p[0].slice(2); }
+  function ovShort(v){
+    var a = Math.abs(v);
+    if(a>=1e9) return (v/1e9).toFixed(1)+' مليار';
+    if(a>=1e6) return (v/1e6).toFixed(1)+' م';
+    if(a>=1e3) return Math.round(v/1e3)+' ألف';
+    return String(Math.round(v));
+  }
+  function ovMoney(v){ return Math.round(Number(v)||0).toLocaleString('en-US'); }
+  function ovKpi(label, val, sub, color, barPct){
+    return '<div class="stat" style="border-top:4px solid '+color+';"><div class="label">'+label+'</div>'+
+      '<div class="val" style="font-size:21px;white-space:nowrap;color:'+color+';">'+val+'</div>'+
+      (sub ? '<div style="font-size:12.5px;color:var(--ink-soft);margin-top:6px;">'+sub+'</div>' : '')+
+      (barPct!=null ? '<div style="height:8px;border-radius:5px;background:var(--line);overflow:hidden;margin-top:10px;"><div style="height:100%;width:'+Math.max(0,Math.min(100,barPct))+'%;background:'+color+';"></div></div>' : '')+
+    '</div>';
+  }
+  // stacked horizontal bar + legend: parts = [{label, value, color}]
+  function ovStack(parts){
+    var tot = parts.reduce(function(t,p){ return t+Math.max(0,p.value); },0);
+    if(tot<=0) return '<div class="empty">لا توجد بيانات</div>';
+    var bar = parts.filter(function(p){ return p.value>0; }).map(function(p){
+      return '<div title="'+escapeHtml(p.label)+': '+money(p.value)+'" style="width:'+(p.value/tot*100)+'%;background:'+p.color+';"></div>';
+    }).join('');
+    var leg = parts.map(function(p){
+      return '<div style="display:flex;align-items:center;gap:8px;font-size:13px;margin-top:7px;"><span style="width:11px;height:11px;border-radius:3px;background:'+p.color+';flex:none;"></span>'+
+        '<span style="flex:1;">'+escapeHtml(p.label)+'</span><span class="mono">'+money(p.value)+'</span><span style="color:var(--ink-soft);width:48px;text-align:left;">'+(p.value/tot*100).toFixed(0)+'%</span></div>';
+    }).join('');
+    return '<div style="display:flex;height:22px;border-radius:5px;overflow:hidden;background:var(--line);gap:2px;">'+bar+'</div>'+leg;
+  }
+  // monthly sales timeline: bars = sales value + collections, line = cumulative collected
+  function ovTimeline(tl){
+    if(!tl || !tl.length) return '<div class="empty">لا توجد مبيعات بعد</div>';
+    var W = Math.max(640, tl.length*52+124), H = 290, padL = 62, padR = 62, padT = 18, padB = 52;
+    var cw = W-padL-padR, ch = H-padT-padB;
+    var maxBar = Math.max.apply(null, tl.map(function(t){ return Math.max(t.salesValue, t.collected); }).concat([1]));
+    var cum = 0, cums = tl.map(function(t){ cum += t.collected; return cum; });
+    var maxCum = Math.max(cum,1);
+    var step = cw/tl.length, bw = Math.min(20, step/2.5);
+    var g = '';
+    for(var k=0;k<=4;k++){
+      var y = padT+ch-ch*k/4;
+      g += '<line x1="'+padL+'" x2="'+(W-padR)+'" y1="'+y+'" y2="'+y+'" stroke="#d8d0ba" stroke-width="1" '+(k?'stroke-dasharray="3 4"':'')+'/>'+
+           '<text x="'+(padL-8)+'" y="'+(y+4)+'" text-anchor="end" font-size="11" fill="#5c5747">'+ovShort(maxBar*k/4)+'</text>'+
+           '<text x="'+(W-padR+8)+'" y="'+(y+4)+'" text-anchor="start" font-size="11" fill="#a13c33">'+ovShort(maxCum*k/4)+'</text>';
+    }
+    var bars = '', pts = [];
+    tl.forEach(function(t,i){
+      var cx = padL+step*i+step/2;
+      var hs = ch*t.salesValue/maxBar, hc = ch*t.collected/maxBar;
+      bars += '<rect x="'+(cx-bw-1)+'" y="'+(padT+ch-hs)+'" width="'+bw+'" height="'+hs+'" rx="2" fill="#0e3b36"><title>'+ovMonthLabel(t.month)+' — مبيعات: '+money(t.salesValue)+' ('+t.salesCount+' وحدة)</title></rect>'+
+              '<rect x="'+(cx+1)+'" y="'+(padT+ch-hc)+'" width="'+bw+'" height="'+hc+'" rx="2" fill="#b3812f"><title>'+ovMonthLabel(t.month)+' — تحصيل: '+money(t.collected)+'</title></rect>';
+      if(t.salesCount) bars += '<text x="'+(cx-bw/2-1)+'" y="'+(padT+ch-hs-5)+'" text-anchor="middle" font-size="10.5" font-weight="700" fill="#0e3b36">'+t.salesCount+'</text>';
+      var ml = ovMonthLabel(t.month).split(' ');
+      bars += '<text x="'+cx+'" y="'+(H-padB+17)+'" text-anchor="middle" font-size="11" fill="#5c5747">'+ml[0]+'</text><text x="'+cx+'" y="'+(H-padB+31)+'" text-anchor="middle" font-size="10" fill="#8a8470">20'+ml[1]+'</text>';
+      pts.push([cx, padT+ch-ch*cums[i]/maxCum, cums[i]]);
+    });
+    var line = '<polyline fill="none" stroke="#a13c33" stroke-width="2.2" points="'+pts.map(function(p){ return p[0]+','+p[1]; }).join(' ')+'"/>'+
+      pts.map(function(p,i){ return '<circle cx="'+p[0]+'" cy="'+p[1]+'" r="3.6" fill="#fffdf7" stroke="#a13c33" stroke-width="2"><title>إجمالي التحصيل حتى '+ovMonthLabel(tl[i].month)+': '+money(p[2])+'</title></circle>'; }).join('');
+    var legend = '<div style="display:flex;gap:18px;flex-wrap:wrap;font-size:12.5px;margin-bottom:6px;">'+
+      '<span><span style="display:inline-block;width:11px;height:11px;border-radius:3px;background:#0e3b36;vertical-align:-1px;"></span> قيمة المبيعات الشهرية (والرقم فوق العمود = عدد الوحدات)</span>'+
+      '<span><span style="display:inline-block;width:11px;height:11px;border-radius:3px;background:#b3812f;vertical-align:-1px;"></span> التحصيل الشهري</span>'+
+      '<span><span style="display:inline-block;width:18px;height:3px;background:#a13c33;vertical-align:3px;"></span> إجمالي التحصيل التراكمي (المحور اليمين)</span></div>';
+    return legend+'<div style="overflow-x:auto;direction:ltr;"><svg viewBox="0 0 '+W+' '+H+'" width="'+W+'" height="'+H+'" style="max-width:none;display:block;" role="img" aria-label="تايم لاين المبيعات والتحصيل الشهري">'+g+bars+line+'</svg></div>';
+  }
+  function ovHighlights(tl){
+    if(!tl || !tl.length) return '';
+    var best = tl.reduce(function(a,b){ return b.salesValue>a.salesValue ? b : a; });
+    var bestN = tl.reduce(function(a,b){ return b.salesCount>a.salesCount ? b : a; });
+    var bestC = tl.reduce(function(a,b){ return b.collected>a.collected ? b : a; });
+    var first = tl[0], last = tl[tl.length-1];
+    function chip(t, v){ return '<div style="flex:1;min-width:190px;background:var(--paper);border:1px solid var(--line);border-radius:var(--radius);padding:10px 12px;"><div style="font-size:12px;color:var(--ink-soft);">'+t+'</div><div style="font-weight:700;margin-top:3px;">'+v+'</div></div>'; }
+    return '<div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px;">'+
+      chip('أول شهر فيه مبيعات', ovMonthLabel(first.month))+
+      chip('آخر شهر فيه مبيعات', ovMonthLabel(last.month))+
+      chip('أعلى شهر قيمة مبيعات', ovMonthLabel(best.month)+' — '+money(best.salesValue))+
+      chip('أكتر شهر وحدات', ovMonthLabel(bestN.month)+' — '+bestN.salesCount+' وحدة')+
+      chip('أعلى شهر تحصيل', ovMonthLabel(bestC.month)+' — '+money(bestC.collected))+
+    '</div>';
+  }
   function ppOverview(){
     var list = partnerOverview || [];
     if(!list.length) return partnerHead('لوحة الأداء')+'<div class="empty">لسه متربطش بأي شركة.</div>';
-    function bar(pct, cls){
-      var w = Math.max(0, Math.min(100, pct||0));
-      return '<div style="height:10px;border-radius:6px;background:var(--line,#e5e7eb);overflow:hidden;margin-top:8px;"><div style="height:100%;width:'+w+'%;background:var(--'+(cls||'teal')+',#0e7c6b);"></div></div>';
-    }
-    function stat(label, val, cls){ return '<div class="stat"><div class="label">'+label+'</div><div class="val'+(cls?' '+cls:'')+'">'+val+'</div></div>'; }
-    return partnerHead('لوحة الأداء', 'ملخص أداء كل شركة: المصروفات والمبيعات والتحصيل والمخزون، ونصيبك منها.')+
+    var C = {teal:'#0e3b36', brass:'#b3812f', credit:'#356b4e', debit:'#a13c33', mute:'#8a8470'};
+    return partnerHead('لوحة الأداء', 'ملخص أداء كل شركة: المبيعات والتحصيل والمصروفات والمخزون، ونصيبك منها.')+
     list.map(function(c){
       var inv = c.inventory, st = inv.byStatus;
       var cnt = function(k){ return st[k] ? st[k].count : 0; };
-      var invRows = Object.keys(st).sort().map(function(k){
-        return '<tr><td>'+escapeHtml(k)+'</td><td class="mono">'+st[k].count+'</td><td class="amt">'+money(st[k].value)+'</td></tr>';
-      }).join('');
-      return '<div class="panel" style="margin-bottom:22px;"><div class="panel-head"><h3>🏢 '+escapeHtml(c.name)+' <span class="muted-note" style="font-weight:400;">— نسبتك '+c.percentage+'% · '+c.projects+' مشروع</span></h3></div><div class="panel-body">'+
-        '<h4 style="margin:0 0 8px;">المصروفات</h4><div class="grid-stats">'+
-          stat('إجمالي المصروفات', money(c.expenses.total), 'debit')+
-          stat('تكاليف المشاريع', money(c.expenses.projects), 'debit')+
-          stat('مصاريف الشركة', money(c.expenses.company), 'debit')+
-          stat('منها: الأصول الثابتة', money(c.expenses.assets), 'teal')+
-          stat('نصيبك من المصروفات', money(c.mine.expenses), 'teal')+
+      var statusColor = {'متاح':C.credit,'مغلق':C.mute,'محجوز':C.brass,'مباع':C.teal};
+      var invParts = Object.keys(st).sort().map(function(k){ return {label:k+' ('+st[k].count+')', value:st[k].value, color:statusColor[k]||'#c9c1a8'}; });
+      var sold = cnt('مباع'), soldPct = inv.total ? sold/inv.total*100 : 0;
+      return '<div style="margin-bottom:34px;">'+
+        '<div style="display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;border-bottom:2px solid var(--teal);padding-bottom:8px;margin-bottom:16px;">'+
+          '<h3 style="margin:0;font-size:21px;color:var(--teal-deep);">🏢 '+escapeHtml(c.name)+'</h3>'+
+          '<span style="color:var(--ink-soft);font-size:13.5px;">نسبتك '+c.percentage+'% · '+c.projects+' مشروع</span></div>'+
+        '<div class="grid-stats" style="grid-template-columns:repeat(auto-fit,minmax(185px,1fr));margin-bottom:18px;">'+
+          ovKpi('إجمالي المبيعات', ovMoney(c.sales.value), c.sales.count+' وحدة مباعة', C.teal)+
+          ovKpi('المحصل من العملاء', ovMoney(c.collection.collected), 'نسبة التحصيل '+c.collection.rate.toFixed(1)+'%', C.credit, c.collection.rate)+
+          ovKpi('المتبقي على العملاء', ovMoney(c.collection.remaining), 'من إجمالي قيمة الوحدات', c.collection.remaining>0.5?C.debit:C.credit)+
+          ovKpi('إجمالي المصروفات', ovMoney(c.expenses.total), 'نصيبك: '+money(c.mine.expenses), C.debit)+
+          ovKpi('المتبقي للبيع', ovMoney(inv.remainingValue), inv.remainingCount+' وحدة (متاح + مغلق)', C.brass)+
         '</div>'+
-        '<h4 style="margin:18px 0 8px;">المبيعات والتحصيل</h4><div class="grid-stats">'+
-          stat('عدد الوحدات المباعة', c.sales.count, 'teal')+
-          stat('إجمالي قيمة المبيعات', money(c.sales.value))+
-          stat('المحصل من العملاء', money(c.collection.collected), 'credit')+
-          stat('المتبقي على العملاء', money(c.collection.remaining), c.collection.remaining>0.5?'debit':'credit')+
-          stat('نسبة التحصيل', c.collection.rate.toFixed(1)+'%', 'teal')+
-          stat('نصيبك من المحصل', money(c.mine.collected), 'credit')+
-        '</div>'+bar(c.collection.rate,'teal')+
-        '<h4 style="margin:18px 0 8px;">المخزون</h4><div class="grid-stats">'+
-          stat('إجمالي الوحدات', inv.total, 'teal')+
-          stat('متاح', cnt('متاح'), 'credit')+
-          stat('مغلق', cnt('مغلق'))+
-          stat('مباع', cnt('مباع'))+
-          stat('المتبقي للبيع (متاح + مغلق) — '+inv.remainingCount+' وحدة', money(inv.remainingValue), 'teal')+
+        '<div class="panel"><div class="panel-head"><h3>🕒 تايم لاين المبيعات والتحصيل</h3></div><div class="panel-body">'+ovTimeline(c.timeline)+ovHighlights(c.timeline)+'</div></div>'+
+        '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:16px;">'+
+          '<div class="panel" style="margin:0;"><div class="panel-head"><h3>المصروفات</h3></div><div class="panel-body">'+
+            ovStack([{label:'تكاليف المشاريع',value:c.expenses.projects,color:C.teal},{label:'مصاريف الشركة (بدون الأصول)',value:c.expenses.company-c.expenses.assets,color:C.debit},{label:'الأصول الثابتة (إجمالي التكلفة)',value:c.expenses.assets,color:C.brass}])+'</div></div>'+
+          '<div class="panel" style="margin:0;"><div class="panel-head"><h3>المخزون حسب الحالة</h3></div><div class="panel-body">'+
+            ovStack(invParts)+'<div style="font-size:12.5px;color:var(--ink-soft);margin-top:10px;">مباع '+soldPct.toFixed(0)+'% من إجمالي '+inv.total+' وحدة · متاح '+cnt('متاح')+' · مغلق '+cnt('مغلق')+'</div></div></div>'+
         '</div>'+
-        '<div style="overflow-x:auto;margin-top:10px;"><table><thead><tr><th>الحالة</th><th>العدد</th><th>القيمة</th></tr></thead><tbody>'+invRows+
-          '<tr class="ea-grand"><td>الإجمالي</td><td class="mono">'+inv.total+'</td><td class="amt">'+money(inv.totalValue)+'</td></tr></tbody></table></div>'+
-        '<h4 style="margin:18px 0 8px;">موقفك</h4><div class="grid-stats">'+
-          stat('المحصل ناقص المصروفات (نصيبك)', settlementHtml(c.mine.settlement))+
-        '</div>'+
-      '</div></div>';
+        '<div class="panel" style="margin-top:16px;"><div class="panel-head"><h3>موقفك في الشركة</h3></div><div class="panel-body"><div class="grid-stats" style="margin:0;">'+
+          '<div class="stat"><div class="label">نصيبك من المحصل</div><div class="val credit">'+money(c.mine.collected)+'</div></div>'+
+          '<div class="stat"><div class="label">نصيبك من المصروفات</div><div class="val debit">'+money(c.mine.expenses)+'</div></div>'+
+          '<div class="stat"><div class="label">المتبقي بعد خصم نصيبك من المصاريف</div><div class="val">'+settlementHtml(c.mine.settlement)+'</div></div>'+
+        '</div></div></div>'+
+      '</div>';
     }).join('')+'<div class="muted-note">'+SETTLEMENT_NOTE+'</div>';
   }
 
